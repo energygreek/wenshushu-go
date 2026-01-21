@@ -114,6 +114,37 @@ func get_tid(token string) string {
 	return tid
 }
 
+func get_tid_by_code(code string) string {
+	url := "https://www.wenshushu.cn/ap/task/use_code"
+
+	param := map[string]string{
+		"code": code,
+	}
+
+	param_json, err := json.Marshal(param)
+	if err != nil {
+		println("convert code map to json fail")
+		os.Exit(-1)
+	}
+
+	rsp, err := new_request("POST", url, bytes.NewBuffer(param_json))
+	if err != nil {
+		println("reqeust tid from code fail: ", err.Error())
+		os.Exit(-1)
+	}
+
+	var rsp_json map[string]any
+	if err := json.NewDecoder(rsp.Body).Decode(&rsp_json); err != nil {
+		println("decode code response json fail ", err.Error())
+		os.Exit(-1)
+	}
+
+	tid := rsp_json["data"].(map[string]any)["tid"].(string)
+
+	println("get tid from code: ", tid)
+	return tid
+}
+
 func mgrtask(tid string) (string, string) {
 	url := "https://www.wenshushu.cn/ap/task/mgrtask"
 	paramM := map[string]string{"tid": tid, "password": ""}
@@ -285,16 +316,13 @@ func list_files(tid string) {
 func main() {
 	println(os.Args[0])
 	println(os.Args[1])
-	link := os.Args[1]
-	splits := strings.Split(link, "/")
-	file_token := splits[len(splits)-1]
-	println("file token ", file_token)
+	param := os.Args[1]
 
 	jar, err := cookiejar.New(nil)
 	if err != nil {
-		println("Got error while creating cookie jar %s", err.Error())
+		println("Fail to create cookie jar %s", err.Error())
+		os.Exit(-1)
 	}
-
 	client = http.Client{
 		Jar: jar,
 	}
@@ -303,10 +331,19 @@ func main() {
 	token = login_anonymous(url)
 
 	var tid string
-	if len(file_token) == 16 {
-		tid = get_tid(file_token)
-	} else if len(file_token) == 11 {
-		tid = file_token
+	if len(param) == 5 {
+		println("file code ", param)
+		tid = get_tid_by_code(param)
+	} else {
+		slice := strings.Split(param, "/")
+		file_token := slice[len(slice)-1]
+		println("file token ", file_token)
+
+		if len(file_token) == 16 {
+			tid = get_tid(file_token)
+		} else if len(file_token) == 11 {
+			tid = file_token
+		}
 	}
 	println(tid)
 	list_files(tid)
