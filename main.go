@@ -3,81 +3,15 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
-	"net/http"
-	"net/http/cookiejar"
+	"log"
 	"os"
 	"strconv"
 	"strings"
+	"wenshushu-go/httphelper"
+	"wenshushu-go/upload"
 )
-
-var client http.Client
-var token string
-
-func login_anonymous(url string) string {
-
-	paramM := map[string]string{"dev_info": "{}"}
-	param_data, err := json.Marshal(paramM)
-	if err != nil {
-		println("format error")
-		os.Exit(-1)
-	}
-
-	req, err := http.NewRequest("POST", url, bytes.NewBuffer(param_data))
-	if err != nil {
-		println("Make Request fail")
-	}
-
-	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:82.0) Gecko/20100101 Firefox/82.0")
-	req.Header.Set("Content-Type", "application/json")
-
-	resp, err := client.Do(req)
-	if err != nil {
-		println("Do fail")
-		os.Exit(-1)
-	}
-	defer resp.Body.Close()
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		println("Read body fail")
-		os.Exit(-1)
-	}
-	// println("login resp", string(body))
-
-	var result map[string]any
-	err = json.Unmarshal(body, &result)
-	if err != nil {
-		println("Convert response to json fail")
-	}
-
-	token := result["data"].(map[string]any)["token"].(string)
-	println("token: ", token)
-	return token
-}
-
-func new_request(method, url string, body io.Reader) (*http.Response, error) {
-	req, err := http.NewRequest(method, url, body)
-	if err != nil {
-		return nil, err
-	}
-
-	req.Header.Set("X-TOKEN", token)
-	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:82.0) Gecko/20100101 Firefox/82.0")
-	req.Header.Set("Accept-Language", "en-US, en;q=0.9")
-	req.Header.Set("Content-Type", "application/json")
-
-	rsp, err := client.Do(req)
-	if err != nil {
-		println(url, method, "Do fail")
-		return nil, err
-	}
-
-	if rsp.StatusCode != 200 {
-		println("Status Code: ", rsp.Status)
-	}
-	return rsp, nil
-}
 
 func get_tid(token string) string {
 	url := "https://www.wenshushu.cn/ap/task/token"
@@ -89,15 +23,9 @@ func get_tid(token string) string {
 	}
 
 	println(string(param_data))
-	resp, err := new_request("POST", url, bytes.NewBuffer(param_data))
+	body, err := httphelper.SendRequestAndGetBody("POST", url, bytes.NewBuffer(param_data), map[string]string{})
 	if err != nil {
 		println("Post fail")
-	}
-	defer resp.Body.Close()
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		println("Read body fail")
 	}
 	// println("get tid body", string(body))
 
@@ -127,14 +55,15 @@ func get_tid_by_code(code string) string {
 		os.Exit(-1)
 	}
 
-	rsp, err := new_request("POST", url, bytes.NewBuffer(param_json))
+	body, err := httphelper.SendRequestAndGetBody("POST", url, bytes.NewBuffer(param_json), nil)
 	if err != nil {
 		println("reqeust tid from code fail: ", err.Error())
 		os.Exit(-1)
 	}
 
 	var rsp_json map[string]any
-	if err := json.NewDecoder(rsp.Body).Decode(&rsp_json); err != nil {
+	err = json.Unmarshal(body, &rsp_json)
+	if err != nil {
 		println("decode code response json fail ", err.Error())
 		os.Exit(-1)
 	}
@@ -154,18 +83,13 @@ func mgrtask(tid string) (string, string) {
 		return "", ""
 	}
 
-	resp, err := new_request("POST", url, bytes.NewBuffer(param_json))
+	body, err := httphelper.SendRequestAndGetBody("POST", url, bytes.NewBuffer(param_json), map[string]string{})
 	if err != nil {
 		println("Post fail")
-	}
-	defer resp.Body.Close()
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		println("Read body fail")
+		os.Exit(-1)
 	}
 
 	// println(string(body))
-
 	var result map[string]any
 	err = json.Unmarshal(body, &result)
 	if err != nil {
@@ -190,7 +114,7 @@ func mgrtask(tid string) (string, string) {
 func down_handle(url string, filename string) {
 	println("Downloading ", url)
 
-	resp, err := new_request("GET", url, nil)
+	resp, err := httphelper.SendRequest("GET", url, nil, nil)
 	if err != nil {
 		println("Get fail")
 	}
@@ -201,6 +125,7 @@ func down_handle(url string, filename string) {
 	length, err := strconv.Atoi(contentLength)
 	if err != nil {
 		println("Atoi fail")
+		os.Exit(-1)
 	}
 
 	out, err := os.Create(filename)
@@ -233,18 +158,12 @@ func sign(bid string, fid string, filename string) {
 		println("Serilize body fail")
 	}
 
-	resp, err := new_request("POST", url, bytes.NewBuffer(param_json))
+	body, err := httphelper.SendRequestAndGetBody("POST", url, bytes.NewBuffer(param_json), nil)
 	if err != nil {
 		println("Post fail")
 	}
-	defer resp.Body.Close()
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		println("Read body fail")
-	}
 
-	// println(string(body))
-
+	// fmt.Print(body)
 	var result map[string]any
 	err = json.Unmarshal(body, &result)
 	if err != nil {
@@ -285,19 +204,13 @@ func list_files(tid string) {
 		println("Serilize body fail")
 	}
 
-	resp, err := new_request("POST", url, bytes.NewBuffer(param_json))
+	body, err := httphelper.SendRequestAndGetBody("POST", url, bytes.NewBuffer(param_json), nil)
 	if err != nil {
 		println("Post fail")
+		os.Exit(-1)
 	}
 
-	defer resp.Body.Close()
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		println("Read body fail")
-	}
-
-	// print(string(body))
-
+	// fmt.Print(body)
 	var result map[string]any
 	err = json.Unmarshal(body, &result)
 	if err != nil {
@@ -313,29 +226,18 @@ func list_files(tid string) {
 	sign(bid, fid, filename)
 }
 
-func main() {
-	println(os.Args[0])
-	println(os.Args[1])
-	param := os.Args[1]
+func handle_upload(path string) {
+	fmt.Printf("uploading %s\n", path)
+	upload.UploadMain(path)
+}
 
-	jar, err := cookiejar.New(nil)
-	if err != nil {
-		println("Fail to create cookie jar %s", err.Error())
-		os.Exit(-1)
-	}
-	client = http.Client{
-		Jar: jar,
-	}
-
-	url := "https://www.wenshushu.cn/ap/login/anonymous"
-	token = login_anonymous(url)
-
+func handle_download(code string) {
 	var tid string
-	if len(param) == 5 {
-		println("file code ", param)
-		tid = get_tid_by_code(param)
+	if len(code) == 5 {
+		println("file code ", code)
+		tid = get_tid_by_code(code)
 	} else {
-		slice := strings.Split(param, "/")
+		slice := strings.Split(code, "/")
 		file_token := slice[len(slice)-1]
 		println("file token ", file_token)
 
@@ -347,4 +249,32 @@ func main() {
 	}
 	println(tid)
 	list_files(tid)
+}
+
+func main() {
+
+	httphelper.InitHttpHelper()
+	// httphelper.LoginAnonymous()
+	// httphelper.GlobalHeaders["X-TOKEN"] = "wss:jvsdk29982t"
+	handle_upload("./pcm.tar.gz")
+
+	if len(os.Args) != 3 {
+		println("Usage: ", os.Args[0], "[download|upload]", "param")
+		os.Exit(-1)
+	}
+
+	log.SetFlags(log.LstdFlags | log.Lshortfile)
+
+	// httphelper.GlobalHeaders["X-TOKEN"] = LoginAnonymous()
+	action := os.Args[1]
+	param := os.Args[2]
+
+	if action == "upload" {
+		handle_upload(param)
+		os.Exit(0)
+	} else if action == "download" {
+		handle_download(param)
+		os.Exit(0)
+	}
+	os.Exit(-1)
 }
