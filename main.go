@@ -67,7 +67,7 @@ func cipherHeader(epochtime, token, body string) (string, error) {
 
 	// Pick 5 digits indexed by reversed timestamp, then append "000" to form 8-byte DES key/IV.
 	var keyIV [8]byte
-	for i := 0; i < 5; i++ {
+	for i := range 5 {
 		idx := int(epochtime[len(epochtime)-1-i] - '0')
 		if idx < 0 || idx >= len(epochtime) {
 			return "", fmt.Errorf("invalid epochtime index in %q", epochtime)
@@ -273,7 +273,15 @@ func (c *WenshushuClient) getTime() (string, error) {
 	return env.Data.Time, nil
 }
 
-func (c *WenshushuClient) Download(rawURL string) error {
+func (c *WenshushuClient) Download(raw string) error {
+	var rawURL string
+	if len(raw) == 5 {
+		url, err := c.getTidByCode(raw)
+		if err != nil {
+			return err
+		}
+		rawURL = url
+	}
 	clean := strings.TrimRight(strings.SplitN(rawURL, "?", 2)[0], "/")
 	segs := strings.Split(clean, "/")
 	slug := segs[len(segs)-1]
@@ -518,14 +526,9 @@ func (c *WenshushuClient) Upload(filePath string) error {
 		errCh := make(chan error, parts)
 		var wg sync.WaitGroup
 
-		workers := 4
-		if parts < workers {
-			workers = parts
-		}
-		for w := 0; w < workers; w++ {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
+		workers := min(parts, 4)
+		for range workers {
+			wg.Go(func() {
 				for {
 					idx := int(nextPart.Add(1) - 1)
 					if idx >= parts {
@@ -543,7 +546,7 @@ func (c *WenshushuClient) Upload(filePath string) error {
 					done := completed.Add(1)
 					fmt.Printf("分块进度:%d%%\r", done*100/int64(parts))
 				}
-			}()
+			})
 		}
 		wg.Wait()
 		close(errCh)
@@ -721,6 +724,19 @@ func (c *WenshushuClient) waitProcess(upID string) error {
 	}
 }
 
+func (c *WenshushuClient) getTidByCode(code string) (string, error) {
+	uri := "/ap/task/use_code"
+
+	var proc struct {
+		Tid string `json:"tid"`
+	}
+
+	if _, err := c.postJSON(uri, map[string]string{"code": code}, nil, &proc); err != nil {
+		return "", err
+	}
+	return proc.Tid, nil
+}
+
 func (c *WenshushuClient) printLinks(boxID, tid, preID string) error {
 	var links struct {
 		MgrURL    string `json:"mgr_url"`
@@ -733,8 +749,21 @@ func (c *WenshushuClient) printLinks(boxID, tid, preID string) error {
 	}, nil, &links); err != nil {
 		return err
 	}
+
+	var downloadCode struct {
+		Code    string `json:"code"`
+		CodeExp int    `json:"code_exp"`
+	}
+
+	if _, err := c.postJSON("/ap/task/get_code", map[string]any{
+		"tid":       tid,
+		"is_create": true,
+	}, nil, &downloadCode); err != nil {
+		return err
+	}
 	fmt.Printf("个人管理链接：%s\n", links.MgrURL)
 	fmt.Printf("公共链接：%s\n", links.PublicURL)
+	fmt.Printf("取件码：%s\n", downloadCode.Code)
 	return nil
 }
 

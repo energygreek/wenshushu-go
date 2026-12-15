@@ -6,7 +6,31 @@
 go build
 ```
 
-## 下载
-```
-wenshushu-go 文叔叔的分享链接/取件码
-```
+## 获取取件码
+
+curl 'https://www.wenshushu.cn/ap/task/get_code' \
+-X 'POST' \
+-H 'Accept: application/json, text/plain, */*' \
+-H 'Content-Type: application/json;charset=utf-8' \
+-H 'Accept-Language: en-US, en-um;q=0.9' \
+-H 'Referer: https://www.wenshushu.cn/' \
+-H 'Origin: https://www.wenshushu.cn' \
+-H 'User-Agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/60.5 Safari/605.1.15' \
+-H 'Content-Length: 38' \
+-H 'Accept-Encoding: gzip, deflate, br, zstd' \
+-H 'Sec-Fetch-Dest: empty' \
+-H 'Sec-Fetch-Mode: cors' \
+-H 'Sec-Fetch-Site: same-origin' \
+-H 'Prod: com.wenshushu.web.pc' \
+-H 'X-TOKEN: wss:llmjhbx6691' \
+--data-raw '{"tid":"ru9opopou4a","is_create":true}'
+
+==>
+{
+    "code": 0,
+    "message": "success",
+    "data": {
+        "code": "kwtgz",
+        "code_exp": 300
+    }
+}
