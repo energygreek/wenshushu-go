@@ -19,6 +19,7 @@ import (
 	"net/http/cookiejar"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -115,6 +116,40 @@ func (f *flexNum) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
+// flexBool decodes JSON values that may arrive as bool, number (0/1), or string.
+type flexBool bool
+
+func (fb *flexBool) UnmarshalJSON(b []byte) error {
+	b = bytes.TrimSpace(b)
+	var v bool
+	if err := json.Unmarshal(b, &v); err == nil {
+		*fb = flexBool(v)
+		return nil
+	}
+	var n flexNum
+	if err := json.Unmarshal(b, &n); err == nil {
+		*fb = flexBool(n != 0)
+		return nil
+	}
+	var s string
+	if err := json.Unmarshal(b, &s); err == nil {
+		*fb = flexBool(s != "" && s != "0" && !strings.EqualFold(s, "false"))
+		return nil
+	}
+	return fmt.Errorf("cannot unmarshal %s into flexBool", string(b))
+}
+
+func wrapErr(err error, format string, args ...any) error {
+	if err == nil {
+		return nil
+	}
+	msg := fmt.Sprintf(format, args...)
+	if _, file, line, ok := runtime.Caller(1); ok {
+		return fmt.Errorf("%s (%s:%d): %w", msg, filepath.Base(file), line, err)
+	}
+	return fmt.Errorf("%s: %w", msg, err)
+}
+
 type apiEnvelope struct {
 	Code    int             `json:"code"`
 	Message string          `json:"message"`
@@ -194,11 +229,11 @@ func (c *WenshushuClient) postJSON(path string, payload any, extraHeaders map[st
 
 	var env apiEnvelope
 	if err := json.NewDecoder(resp.Body).Decode(&env); err != nil {
-		return apiEnvelope{}, err
+		return apiEnvelope{}, wrapErr(err, "POST %s decode envelope", path)
 	}
 	if out != nil && len(env.Data) > 0 && !bytes.Equal(bytes.TrimSpace(env.Data), []byte("null")) {
 		if err := json.Unmarshal(env.Data, out); err != nil {
-			return env, err
+			return env, wrapErr(err, "POST %s unmarshal data", path)
 		}
 	}
 	return env, nil
@@ -306,8 +341,8 @@ func (c *WenshushuClient) Download(rawURL string) error {
 	fmt.Printf("文件名:%s\n", fname)
 
 	var dl struct {
-		URL    string `json:"url"`
-		TTNeed int64  `json:"ttNeed"`
+		URL    string  `json:"url"`
+		TTNeed flexNum `json:"ttNeed"`
 	}
 	if _, err := c.postJSON("/ap/dl/sign", map[string]any{"consumeCode": 0, "type": 1, "ufileid": fid}, nil, &dl); err != nil {
 		return err
@@ -330,7 +365,7 @@ func (c *WenshushuClient) Download(rawURL string) error {
 	defer resp.Body.Close()
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("download HTTP %s", resp.StatusCode)
+		return fmt.Errorf("download HTTP %s", resp.Status)
 	}
 
 	out, err := os.Create(fname)
@@ -581,14 +616,14 @@ func (c *WenshushuClient) tryFastUpload(filePath, fname string, isPart bool, box
 
 	for i := 0; i < 2; i++ {
 		var res struct {
-			Status bool            `json:"status"`
+			Status flexBool        `json:"status"`
 			UFile  json.RawMessage `json:"ufile"`
 		}
 		if _, err := c.postJSON("/ap/uploadv2/fast", payload, nil, &res); err != nil {
 			return false, err
 		}
 		hasUFile := len(res.UFile) > 0 && !bytes.Equal(bytes.TrimSpace(res.UFile), []byte("null"))
-		if res.Status && hasUFile {
+		if bool(res.Status) && hasUFile {
 			fmt.Printf("文件%s可以被秒传！\n", fname)
 			if err := c.waitProcess(upID); err != nil {
 				return false, err
@@ -598,7 +633,7 @@ func (c *WenshushuClient) tryFastUpload(filePath, fname string, isPart bool, box
 			}
 			return true, nil
 		}
-		if !res.Status {
+		if !bool(res.Status) {
 			break
 		}
 
